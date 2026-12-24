@@ -8,3 +8,7 @@
 - In mobile, only show the score of the current round (possible to scroll down to show the current round score sheet in more detail?)
 - In Desktop, show the score sheet?
 - No backend, only website with local storage (or browser IndexedDB?)
+
+## Hosting
+
+The app runs in a Docker container on a VPS. See [Host the app on the VPS](docs/hosting.md) for the setup, the deployment, and the rollback.

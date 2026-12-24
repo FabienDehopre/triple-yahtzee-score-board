@@ -1,0 +1,98 @@
+name: Deploy
+
+# Tests the production image on every pull request. On main it also publishes the image and points the `deploy` branch
+# at it, which Portainer follows (see docs/hosting.md).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# The newest commit wins, so an older run can never deploy after a newer one.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_NAME: ghcr.io/fabiendehopre/triple-yahtzee-score-board
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: lts/*
+          check-latest: true
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build the image
+        run: pnpm image
+        env:
+          CLOUDFLARE_WORKER_REPORT_ISSUE_ENDPOINT: ${{ vars.CLOUDFLARE_WORKER_REPORT_ISSUE_ENDPOINT }}
+          CLOUDFLARE_TURNSTILE_SITE_KEY: ${{ vars.CLOUDFLARE_TURNSTILE_SITE_KEY }}
+          BUILD_ID: ${{ github.sha }}
+
+      - name: Start the container
+        run: docker compose --file deploy/compose.yaml up --wait
+        env:
+          IMAGE: triple-yahtzee-score-board:local
+
+      - name: Test the container
+        run: pnpm e2e
+        env:
+          BASE_URL: http://localhost:8091
+
+      - name: Save the image
+        if: github.ref == 'refs/heads/main'
+        run: docker save triple-yahtzee-score-board:local | gzip > image.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+  # A separate job, so that no npm package ever runs next to a token that can write.
+  publish:
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: image
+
+      - name: Push the image
+        id: push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker load --input image.tar.gz
+          docker tag triple-yahtzee-score-board:local "$IMAGE_NAME:$GITHUB_SHA"
+          docker tag triple-yahtzee-score-board:local "$IMAGE_NAME:latest"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push --all-tags "$IMAGE_NAME"
+          digest=$(docker buildx imagetools inspect "$IMAGE_NAME:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          echo "image=$IMAGE_NAME@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Update the deploy branch
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+        run: deploy/update-branch.sh

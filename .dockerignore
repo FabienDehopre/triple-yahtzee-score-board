@@ -1,0 +1,3 @@
+*
+!deploy/Caddyfile
+!dist/triple-yahtzee-score-board/browser

@@ -1,0 +1,22 @@
+# The deploy workflow fills in IMAGE and commits the result to the `deploy` branch, which Portainer follows.
+name: triple-yahtzee-score-board
+
+services:
+  app:
+    image: ${IMAGE:?}
+    restart: unless-stopped
+    # Loopback only: Caddy on the host is the public entry point.
+    ports:
+      - 127.0.0.1:8091:8080
+    read_only: true
+    # Caddy takes a storage lock at startup.
+    tmpfs:
+      - /data:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
