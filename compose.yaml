@@ -1,0 +1,28 @@
+name: triple-yahtzee-score-board
+services:
+  app:
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8080/
+      timeout: 3s
+      interval: 30s
+      start_period: 10s
+      start_interval: 1s
+    image: ghcr.io/fabiendehopre/triple-yahtzee-score-board@sha256:be1f0961eb08ceafcb05bc7f75bc67b50e3a5d789107d83a1b9778ef6e0b11d4
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 8080
+        published: "8091"
+        protocol: tcp
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /data:mode=1777
