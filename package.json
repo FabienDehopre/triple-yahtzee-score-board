@@ -7,6 +7,7 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
+    "image": "pnpm build && docker build --file deploy/Dockerfile --tag triple-yahtzee-score-board:local .",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "test:ci": "ng test --configuration ci",
